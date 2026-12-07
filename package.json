@@ -3,7 +3,7 @@
   "displayName": "SyncNotes",
   "description": "Markdown 笔记管理，支持 Git 仓库与 WebDAV 同步",
   "icon": "resources/icon.png",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "publisher": "saltcoreyan",
   "license": "MIT",
   "engines": {
@@ -131,6 +131,11 @@
         "category": "SyncNotes"
       },
       {
+        "command": "syncnotes.copyPath",
+        "title": "复制文件地址",
+        "category": "SyncNotes"
+      },
+      {
         "command": "syncnotes.openSettings",
         "title": "打开设置",
         "category": "SyncNotes",
@@ -236,6 +241,11 @@
           "command": "syncnotes.revealInExplorer",
           "when": "view == syncnotes.notesView",
           "group": "3_open@1"
+        },
+        {
+          "command": "syncnotes.copyPath",
+          "when": "view == syncnotes.notesView",
+          "group": "3_open@2"
         }
       ],
       "commandPalette": [
@@ -265,6 +275,10 @@
         },
         {
           "command": "syncnotes.revealInExplorer",
+          "when": "false"
+        },
+        {
+          "command": "syncnotes.copyPath",
           "when": "false"
         }
       ]

@@ -5,6 +5,7 @@ import { getNotesConfig, updateConfig } from '../config';
 import { log } from '../log';
 import { SettingsPanel } from '../settings/settingsPanel';
 import { exists, validateEntryName } from './noteFs';
+import { formatCopyPaths, resolveCopyPathTargets } from './noteCopyPath';
 import { NoteItem } from './noteItem';
 import { NoteSearchPicker } from './noteSearchPicker';
 import type { NotesTreeProvider } from './notesTreeProvider';
@@ -273,6 +274,28 @@ export function registerNoteCommands(
     vscode.commands.registerCommand('syncnotes.revealInExplorer', async (item: NoteItem) => {
       await vscode.commands.executeCommand('revealFileInOS', item.uri);
     }),
+
+    vscode.commands.registerCommand(
+      'syncnotes.copyPath',
+      async (item?: NoteItem, selectedItems?: NoteItem[]) => {
+        const paths = resolveCopyPathTargets(
+          item?.uri.fsPath,
+          selectedItems?.map(selected => selected.uri.fsPath),
+          treeView.selection.map(selected => selected.uri.fsPath),
+        );
+        if (paths.length === 0) {
+          return;
+        }
+        try {
+          await vscode.env.clipboard.writeText(formatCopyPaths(paths));
+        } catch (error) {
+          log.error(`复制文件地址失败：${paths.join(', ')}`, error);
+          void vscode.window.showErrorMessage(
+            `复制文件地址失败：${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      },
+    ),
 
     vscode.commands.registerCommand('syncnotes.openSettings', () => {
       return SettingsPanel.show(context);
