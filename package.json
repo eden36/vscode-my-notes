@@ -421,6 +421,7 @@
     "verify:activation": "npm run compile && node scripts/verify-activation.mjs",
     "verify:search": "npm run compile && node scripts/verify-note-search.mjs",
     "verify:sync-state": "node scripts/verify-sync-state.mjs",
+    "ensure-deps": "node scripts/ensure-deps.mjs",
     "debug:prep": "node scripts/setup-debug-workspace.mjs",
     "debug:reset": "node scripts/setup-debug-workspace.mjs --reset",
     "package": "node scripts/package.mjs",

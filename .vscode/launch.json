@@ -14,6 +14,19 @@
       "preLaunchTask": "调试准备"
     },
     {
+      "name": "运行扩展（干净环境）",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}",
+        "--user-data-dir=${workspaceFolder}/.dev/user-data",
+        "--disable-extensions",
+        "${workspaceFolder}/.dev/test-workspace"
+      ],
+      "outFiles": ["${workspaceFolder}/dist/**/*.js"],
+      "preLaunchTask": "调试准备"
+    },
+    {
       "name": "运行测试",
       "type": "extensionHost",
       "request": "launch",

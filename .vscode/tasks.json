@@ -2,6 +2,17 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "安装依赖",
+      "type": "npm",
+      "script": "ensure-deps",
+      "presentation": {
+        "reveal": "silent",
+        "close": true,
+        "panel": "shared"
+      },
+      "problemMatcher": []
+    },
+    {
       "label": "编译宿主测试",
       "type": "npm",
       "script": "compile-tests",
@@ -9,7 +20,7 @@
     },
     {
       "label": "准备宿主测试",
-      "dependsOn": ["编译宿主测试", "compile"],
+      "dependsOn": ["安装依赖", "编译宿主测试", "compile"],
       "dependsOrder": "sequence",
       "problemMatcher": []
     },
@@ -79,7 +90,7 @@
     },
     {
       "label": "调试准备",
-      "dependsOn": ["准备调试笔记目录", "compile"],
+      "dependsOn": ["安装依赖", "准备调试笔记目录", "compile"],
       "dependsOrder": "sequence",
       "problemMatcher": []
     }
