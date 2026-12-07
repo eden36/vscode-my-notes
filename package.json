@@ -3,7 +3,7 @@
   "displayName": "SyncNotes",
   "description": "Markdown 笔记管理，支持 Git 仓库与 WebDAV 同步",
   "icon": "resources/icon.png",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "publisher": "saltcoreyan",
   "license": "MIT",
   "engines": {
@@ -131,6 +131,16 @@
         "category": "SyncNotes"
       },
       {
+        "command": "syncnotes.copy",
+        "title": "复制",
+        "category": "SyncNotes"
+      },
+      {
+        "command": "syncnotes.paste",
+        "title": "粘贴",
+        "category": "SyncNotes"
+      },
+      {
         "command": "syncnotes.copyPath",
         "title": "复制文件地址",
         "category": "SyncNotes"
@@ -228,14 +238,24 @@
           "group": "2_edit@1"
         },
         {
+          "command": "syncnotes.copy",
+          "when": "view == syncnotes.notesView",
+          "group": "2_edit@2"
+        },
+        {
+          "command": "syncnotes.paste",
+          "when": "view == syncnotes.notesView && syncnotes.clipboardHasItems",
+          "group": "2_edit@3"
+        },
+        {
           "command": "syncnotes.deleteNote",
           "when": "view == syncnotes.notesView && viewItem == note",
-          "group": "2_edit@2"
+          "group": "2_edit@4"
         },
         {
           "command": "syncnotes.deleteFolder",
           "when": "view == syncnotes.notesView && viewItem == folder",
-          "group": "2_edit@2"
+          "group": "2_edit@4"
         },
         {
           "command": "syncnotes.revealInExplorer",
@@ -280,9 +300,31 @@
         {
           "command": "syncnotes.copyPath",
           "when": "false"
+        },
+        {
+          "command": "syncnotes.copy",
+          "when": "false"
+        },
+        {
+          "command": "syncnotes.paste",
+          "when": "false"
         }
       ]
     },
+    "keybindings": [
+      {
+        "command": "syncnotes.copy",
+        "key": "ctrl+c",
+        "mac": "cmd+c",
+        "when": "focusedView == 'syncnotes.notesView' && !textInputFocus && !inputFocus"
+      },
+      {
+        "command": "syncnotes.paste",
+        "key": "ctrl+v",
+        "mac": "cmd+v",
+        "when": "focusedView == 'syncnotes.notesView' && !textInputFocus && !inputFocus && syncnotes.clipboardHasItems"
+      }
+    ],
     "configuration": {
       "title": "SyncNotes",
       "properties": {

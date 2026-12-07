@@ -20,6 +20,13 @@ const TREE_MIME = 'application/vnd.code.tree.syncnotes.notesView';
 const FS_CASE_INSENSITIVE = process.platform === 'win32' || process.platform === 'darwin';
 
 type ConflictAction = 'skip' | 'rename' | 'overwrite';
+/** 源已在目标同名路径上：导入拖回原路径跳过；粘贴同目录则自动改名 */
+export type SamePathPolicy = 'skip' | 'rename';
+
+export interface CopySource {
+  uri: vscode.Uri;
+  name: string;
+}
 
 interface DropSource {
   uri: vscode.Uri;
@@ -31,6 +38,17 @@ interface DropBatchResult {
   messages: string[];
   /** 失败项未能清理干净等情形，即使无成功项也应触发同步 */
   needsSync: boolean;
+}
+
+export interface CopyIntoOptions {
+  progressTitle: string;
+  /** 成功摘要前缀，如「已导入」「已复制」 */
+  successLabel: string;
+  /** 用户取消时的提示文案，如「复制已取消」 */
+  cancelLabel: string;
+  samePathPolicy: SamePathPolicy;
+  /** 为 true 时尽量揭示全部成功项并选中首项（粘贴）；拖放仍只定位单项 */
+  revealAll?: boolean;
 }
 
 /** 笔记树拖放：树内移动、外部复制；撞名与同步策略见产品共识。 */
@@ -50,6 +68,58 @@ export class NotesDragDropController implements vscode.TreeDragAndDropController
       'text/uri-list',
       new vscode.DataTransferItem(source.map((item) => item.uri.toString()).join('\r\n')),
     );
+  }
+
+  /**
+   * 将源复制到目标目录：撞名、嵌套拒绝、同步锁与临时目录对齐外部拖入导入。
+   * 粘贴同目录时用 samePathPolicy=rename，避免「拖回原路径跳过」把副本吃掉。
+   */
+  async copyInto(sources: readonly CopySource[], destDir: vscode.Uri, options: CopyIntoOptions): Promise<void> {
+    const root = this.provider.rootUri;
+    if (!root) {
+      void vscode.window.showWarningMessage('尚未设置笔记目录。');
+      return;
+    }
+
+    const validated = this.filterExternalImports([...sources], destDir.fsPath);
+    if (validated.rejectedReason) {
+      void vscode.window.showWarningMessage(validated.rejectedReason);
+    }
+    const filtered = validated.sources;
+    if (filtered.length === 0) {
+      return;
+    }
+
+    let result: DropBatchResult;
+    try {
+      const tokenSource = new vscode.CancellationTokenSource();
+      try {
+        result = await this.syncManager.runExclusiveLocalWrite(root, async (assertActive) => {
+          return this.runImports(filtered, destDir, tokenSource.token, assertActive, {
+            progressTitle: options.progressTitle,
+            successLabel: options.successLabel,
+            cancelLabel: options.cancelLabel,
+            samePathPolicy: options.samePathPolicy,
+          });
+        });
+      } finally {
+        tokenSource.dispose();
+      }
+    } catch (err) {
+      log.error('复制失败', err);
+      void vscode.window.showErrorMessage(err instanceof Error ? err.message : String(err));
+      return;
+    }
+
+    this.provider.refresh();
+    await this.revealResults(result.successUris, options.revealAll === true);
+
+    if (result.messages.length > 0) {
+      void vscode.window.showInformationMessage(result.messages.join('；'));
+    }
+    if (result.successUris.length > 0 || result.needsSync) {
+      void this.syncManager.requestSync('manual');
+    }
   }
 
   async handleDrop(
@@ -127,7 +197,12 @@ export class NotesDragDropController implements vscode.TreeDragAndDropController
         }
         return isInternal
           ? await this.runMoves(sources, destDir, token, assertActive)
-          : await this.runImports(sources, destDir, token, assertActive);
+          : await this.runImports(sources, destDir, token, assertActive, {
+            progressTitle: '正在导入到笔记目录',
+            successLabel: '已导入',
+            cancelLabel: '导入已取消',
+            samePathPolicy: 'skip',
+          });
       });
     } catch (err) {
       log.error('拖放失败', err);
@@ -136,16 +211,7 @@ export class NotesDragDropController implements vscode.TreeDragAndDropController
     }
 
     this.provider.refresh();
-    if (result.successUris.length === 1) {
-      try {
-        await this.getTreeView().reveal(new NoteItem(result.successUris[0], await this.kindOf(result.successUris[0])), {
-          select: true,
-          focus: true,
-        });
-      } catch (err) {
-        log.error('定位拖放结果失败', err);
-      }
-    }
+    await this.revealResults(result.successUris, false);
 
     if (result.messages.length > 0) {
       void vscode.window.showInformationMessage(result.messages.join('；'));
@@ -282,7 +348,12 @@ export class NotesDragDropController implements vscode.TreeDragAndDropController
     token: vscode.CancellationToken,
     assertActive: () => void,
   ): Promise<DropBatchResult> {
-    return this.runBatch(sources, destDir, token, 'move', async (source, target, overwrite) => {
+    return this.runBatch(sources, destDir, token, {
+      kind: 'move',
+      successLabel: '已移动',
+      samePathPolicy: 'skip',
+      cancelLabel: undefined,
+    }, async (source, target, overwrite) => {
       await vscode.workspace.fs.rename(source.uri, target, { overwrite });
     }, assertActive);
   }
@@ -292,16 +363,27 @@ export class NotesDragDropController implements vscode.TreeDragAndDropController
     destDir: vscode.Uri,
     token: vscode.CancellationToken,
     assertActive: () => void,
+    options: {
+      progressTitle: string;
+      successLabel: string;
+      cancelLabel: string;
+      samePathPolicy: SamePathPolicy;
+    },
   ): Promise<DropBatchResult> {
     return vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
-        title: '正在导入到笔记目录',
+        title: options.progressTitle,
         cancellable: true,
       },
       async (progress, progressToken) => {
         const linked = linkTokens(token, progressToken);
-        return this.runBatch(sources, destDir, linked, 'import', async (source, target, overwrite) => {
+        return this.runBatch(sources, destDir, linked, {
+          kind: 'import',
+          successLabel: options.successLabel,
+          samePathPolicy: options.samePathPolicy,
+          cancelLabel: options.cancelLabel,
+        }, async (source, target, overwrite) => {
           progress.report({ message: source.name });
           await copyRecursive(source.uri, target, overwrite, linked, assertActive);
         }, assertActive);
@@ -313,7 +395,12 @@ export class NotesDragDropController implements vscode.TreeDragAndDropController
     sources: DropSource[],
     destDir: vscode.Uri,
     token: vscode.CancellationToken,
-    mode: 'move' | 'import',
+    mode: {
+      kind: 'move' | 'import';
+      successLabel: string;
+      samePathPolicy: SamePathPolicy;
+      cancelLabel: string | undefined;
+    },
     write: (source: DropSource, target: vscode.Uri, overwrite: boolean) => Promise<void>,
     assertActive: () => void,
   ): Promise<DropBatchResult> {
@@ -336,8 +423,11 @@ export class NotesDragDropController implements vscode.TreeDragAndDropController
 
       let overwrite = false;
       if (samePath(source.uri, joinName(destDir, name))) {
-        skipped += 1;
-        continue;
+        if (mode.samePathPolicy === 'skip') {
+          skipped += 1;
+          continue;
+        }
+        name = allocateUniqueName(name, taken, FS_CASE_INSENSITIVE);
       }
       const conflictUri = findTakenUri(destDir, name, taken);
       if (conflictUri && !samePath(source.uri, conflictUri)) {
@@ -365,7 +455,7 @@ export class NotesDragDropController implements vscode.TreeDragAndDropController
       try {
         assertActive();
         if (token.isCancellationRequested) { throw new vscode.CancellationError(); }
-        if (mode === 'import') {
+        if (mode.kind === 'import') {
           // 排他创建临时目录，失败时只清理本次拥有的内容。
           staging = vscode.Uri.file(await fs.mkdtemp(path.join(destDir.fsPath, '.syncnotes-import-')));
           const stagedTarget = joinName(staging, name);
@@ -380,7 +470,7 @@ export class NotesDragDropController implements vscode.TreeDragAndDropController
         successUris.push(finalTarget);
       } catch (err) {
         failed += 1;
-        log.error(`${mode === 'move' ? '移动' : '导入'}失败：${source.uri.fsPath}`, err);
+        log.error(`${mode.kind === 'move' ? '移动' : '复制'}失败：${source.uri.fsPath}`, err);
       } finally {
         if (staging) {
           const cleaned = await cleanupPartialImport(staging, assertActive);
@@ -393,9 +483,7 @@ export class NotesDragDropController implements vscode.TreeDragAndDropController
 
     const messages: string[] = [];
     if (successUris.length > 0) {
-      messages.push(mode === 'move'
-        ? `已移动 ${successUris.length} 项`
-        : `已导入 ${successUris.length} 项`);
+      messages.push(`${mode.successLabel} ${successUris.length} 项`);
     }
     if (skipped > 0) {
       messages.push(`跳过 ${skipped} 项`);
@@ -403,10 +491,38 @@ export class NotesDragDropController implements vscode.TreeDragAndDropController
     if (failed > 0) {
       messages.push(`失败 ${failed} 项`);
     }
-    if (token.isCancellationRequested && mode === 'import') {
-      messages.push('导入已取消');
+    if (token.isCancellationRequested && mode.cancelLabel) {
+      messages.push(mode.cancelLabel);
     }
     return { successUris, messages, needsSync };
+  }
+
+  /** 拖放只定位单项；粘贴可先选中首项再展开其余（TreeView 无法程序化多选）。 */
+  private async revealResults(uris: readonly vscode.Uri[], revealAll: boolean): Promise<void> {
+    if (uris.length === 0) {
+      return;
+    }
+    try {
+      if (!revealAll) {
+        if (uris.length !== 1) {
+          return;
+        }
+        await this.getTreeView().reveal(new NoteItem(uris[0], await this.kindOf(uris[0])), {
+          select: true,
+          focus: true,
+        });
+        return;
+      }
+      for (let index = 0; index < uris.length; index += 1) {
+        await this.getTreeView().reveal(new NoteItem(uris[index], await this.kindOf(uris[index])), {
+          select: index === 0,
+          focus: index === 0,
+          expand: true,
+        });
+      }
+    } catch (err) {
+      log.error('定位复制结果失败', err);
+    }
   }
 
   private async resolveConflict(

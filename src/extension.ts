@@ -1,7 +1,9 @@
 import * as vscode from 'vscode';
 import { CONFIG_SECTION } from './config';
 import { initLog, log } from './log';
+import { NoteClipboard } from './notes/noteClipboard';
 import { registerNoteCommands } from './notes/noteCommands';
+import { registerNoteCopyPaste } from './notes/noteCopyPaste';
 import type { NoteSearchPicker } from './notes/noteSearchPicker';
 import { NotesDragDropController } from './notes/notesDragDrop';
 import type { NoteItem } from './notes/noteItem';
@@ -43,6 +45,7 @@ export function activate(context: vscode.ExtensionContext): void {
   }));
 
   activeSearch = registerNoteCommands(context, treeProvider, treeView);
+  registerNoteCopyPaste(context, treeProvider, treeView, dragDrop, new NoteClipboard());
   registerSyncCommands(context, syncManager);
 
   context.subscriptions.push(
